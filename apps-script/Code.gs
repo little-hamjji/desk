@@ -26,9 +26,6 @@ const DB = {
   jplog: 'b09a05363d15437cbf02ef0030a0e11b', // 지피리 일일 업무일지
   jpsorry: '678f0d66b2314290a7183528249e4202', // 지피리 시말서
   news:  '98b92fcd3e3945ee8a935ba09a06f6a1', // 이슈 팔로잉 아카이브(매일 뉴스 브리핑 메일)
-  appr:  '6e0e599bc9b2409f9cbe09110028df29', // 이카운트 결재현황
-  cash:  '538ee6b62ed74a47b12afbc6396d0cd6', // 출납부 미작성 지결
-  bank:  '656b3c146e6c4850b76ef6e0f9301bcd', // 통장 검수
   pay:   'adb31cb4bdb44afabcc0bba517301fef', // 급여 현황
   staff: '2668397c44f04260839b1c84eb51987d', // 직원 상태
   doc:   'ee0e7d3d318c46b791449950c8325c67', // 지원 서류
@@ -189,11 +186,6 @@ const MAP = {
            fix: ['재발 방지책', 'text'], st: ['처리상태', 'select'] },
   news:  { t: ['제목', 'title'], d: ['날짜', null], got: ['수집일', null], src: ['매체', null], kind: ['구분', null],
            rules: ['관련 원칙', null], issue: ['이슈', null], link: ['원문 URL', null] },
-  appr:  { t: ['제목', 'title'], no: ['기안번호', 'text'], st: ['진행상태', 'text'], steps: ['결재 단계', 'text'], amt: ['총액', 'text'],
-           files: ['첨부', 'text'], detail: ['문서 내용', 'text'],
-           who: ['구분', 'select'], drafter: ['기안자', 'text'], label: ['라벨', 'text'], use: ['출납부 후보', 'check'] },
-  cash:  { t: ['내역', 'title'], key: ['묶음키', 'text'], sum: ['금액', 'num'], n: ['줄 수', 'num'], from: ['시작일', 'date'], to: ['종료일', 'date'],
-           vendors: ['거래처', 'text'], rows: ['출납부 행', 'text'] },
   pay:   { m: ['월', 'title'], d: ['지급일', 'date'], g: ['지급총액', 'num'], ded: ['공제총액', 'num'], net: ['실수령액', 'num'],
     b: ['기본급여', 'num'], ot: ['연장근로수당', 'num'], ga: ['가계지원비', 'num'], fam: ['가족수당', 'num'], tr: ['교통비', 'num'], lu: ['중식보조비', 'num'], etc: ['기타 지급', 'num'], etcN: ['기타 지급 내역', null],
     tax: ['소득세', 'num'], loc: ['주민세', 'num'], np: ['국민연금', 'num'], hi: ['건강보험', 'num'], lt: ['장기요양', 'num'], ei: ['고용보험', 'num'], cl: ['사우회비', 'num'], ye: ['연말정산', 'num'] },
@@ -202,8 +194,6 @@ const MAP = {
            body: ['회신', 'text'], cc: ['참조', 'text'], rev: ['검수', 'text'], err: ['오류', 'text'], at: ['요청 시각', 'text'] },
   doc:   { t: ['서류', 'title'], job: ['지원처', 'rel'], kind: ['종류', 'select'], st: ['상태', 'select'], lim: ['글자 제한', 'num'], o: ['순서', 'num'],
            body: ['내용', 'text'], memo: ['메모', 'text'], file: ['파일', 'text'] },
-  bank:  { t: ['거래', 'title'], k: ['키', 'text'], d: ['거래일', 'date'], out: ['지급', 'num'], in: ['입금', 'num'], bal: ['잔액', 'num'], chk: ['검수', 'select'],
-           flags: ['확인 사항', 'text'], led: ['출납부', 'text'], ap: ['지결', 'text'], j: ['연결', 'text'] },
 };
 const hasNotion = () => !!PropertiesService.getScriptProperties().getProperty('NOTION_TOKEN');
 function read(kind, page) {
@@ -454,7 +444,7 @@ function scanList() {
 
 function loadNotion(today) {
     const since = addDays(today, -60);
-    const [tasks, att, months, leave, habits, memos, jobs, logs, sorries, news, apprs, cashes, banks, jpLogs, jpSorries, docs, staffRows, pays, gongs] = queryMany([
+    const [tasks, att, months, leave, habits, memos, jobs, logs, sorries, news, jpLogs, jpSorries, docs, staffRows, pays, gongs] = queryMany([
       { db: DB.tasks, body: { filter: { or: [
         { property: '상태', status: { does_not_equal: '완료' } },
         { property: '날짜', date: { on_or_after: since } },
@@ -469,9 +459,6 @@ function loadNotion(today) {
       { db: DB.log, body: { page_size: 40, sorts: [{ property: '날짜', direction: 'descending' }] }, max: 40, opt: '햄꾼 업무일지' },
       { db: DB.sorry, body: { page_size: 30, sorts: [{ property: '날짜', direction: 'descending' }] }, max: 30, opt: '햄꾼 시말서' },
       { db: DB.news, body: { filter: { property: '수집일', date: { on_or_after: addDays(today, -45) } }, sorts: [{ property: '수집일', direction: 'descending' }] }, max: 400, opt: '뉴스 브리핑' },
-      { db: DB.appr, opt: '이카운트 결재현황' },
-      { db: DB.cash, opt: '출납부 미작성 지결' },
-      { db: DB.bank, body: { filter: { property: '거래일', date: { on_or_after: addDays(today, -200) } } }, max: 1000, opt: '통장 검수' },
       { db: DB.jplog, body: { page_size: 40, sorts: [{ property: '날짜', direction: 'descending' }] }, max: 40, opt: '지피리 업무일지' },
       { db: DB.jpsorry, body: { page_size: 30, sorts: [{ property: '날짜', direction: 'descending' }] }, max: 30, opt: '지피리 시말서' },
       { db: DB.doc, max: 300, opt: '지원 서류' },
@@ -482,9 +469,6 @@ function loadNotion(today) {
     const okDb = n => !WARN.some(w => w.indexOf(n) === 0); // 못 읽은 표는 빈 표로 보내지 않음
     return {
       gongRows: okDb('공문 대장') ? gongs.slice(0, 300).map(p => read('gong', p)) : undefined,
-      apprRows: okDb('이카운트 결재현황') ? apprs.map(p => read('appr', p)) : undefined,
-      cashRows: okDb('출납부 미작성 지결') ? cashes.map(p => read('cash', p)) : undefined,
-      bankRows: okDb('통장 검수') ? banks.map(p => read('bank', p)) : undefined,
       syncMeta: JSON.parse(PropertiesService.getScriptProperties().getProperty('syncMeta') || '{}'),
       logs: logs.map(p => read('log', p)),
       jpLogs: jpLogs.map(p => read('log', p)),
@@ -617,14 +601,14 @@ Object.assign(ACTIONS, {
     return read(kind, page);
   },
   trash({ kind, id }) {
-    if (!['tasks', 'memo', 'job', 'habit', 'att', 'appr', 'cash', 'doc'].includes(kind)) throw new Error('지울 수 없는 종류입니다');
+    if (!['tasks', 'memo', 'job', 'habit', 'att', 'doc'].includes(kind)) throw new Error('지울 수 없는 종류입니다');
     notion('pages/' + id, 'patch', { archived: true }); // 노션 휴지통으로(30일 안에 복구 가능)
     return { id };
   },
 
-  // 결재현황·출납부를 언제 불러왔는지 기록(줄을 다 올린 뒤 마지막에)
+  // 공문 대장을 언제 불러왔는지 기록(줄을 다 올린 뒤 마지막에)
   syncMark({ kind, meta }) {
-    if (!['appr', 'cash', 'bank', 'gong'].includes(kind)) throw new Error('알 수 없는 종류입니다');
+    if (!['gong'].includes(kind)) throw new Error('알 수 없는 종류입니다');
     const lock = LockService.getScriptLock(); lock.waitLock(8000);
     try {
       const P = PropertiesService.getScriptProperties(), all = JSON.parse(P.getProperty('syncMeta') || '{}');
