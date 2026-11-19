@@ -33,7 +33,7 @@ const DB = {
 };
 // 회사 계정(chlee@hamkke.org)에는 NOTION_TOKEN 없이 PASS만 넣고 배포 → 메일·캘린더만 담당
 const NV = '2022-06-28';
-const VERSION = '2026-11-05c'; // 대시보드 「원인 확인」에 표시
+const VERSION = '2026-11-19a'; // 대시보드 「원인 확인」에 표시
 // 스캔본을 PC 폴더(개인 드라이브 G:\내 드라이브\CLUDE\클로드 작업물(회사컴)\스캔본\월)로 보관
 const SCAN_DIR = ['CLUDE', '클로드 작업물(회사컴)', '스캔본'];
 const SCAN_FROM = 'ascan@sindate.cafe24.com'; // 회사 복합기 스캔 메일
@@ -170,7 +170,7 @@ function chunks(s) { const a = []; for (let i = 0; i < s.length; i += 1900) a.pu
 const MAP = {
   gong: { t: ['제목', 'title'], k: ['키', 'text'], no: ['시행번호', 'text'], d: ['시행일', 'date'], to: ['수신', 'text'], att: ['붙임', 'text'], files: ['파일', 'text'], warn: ['확인', 'text'], link: ['링크', 'url'], at: ['수정일', 'date'], st: ['상태', 'select'] },
   tasks: { t: ['업무내용', 'title'], s: ['상태', 'status'], d: ['날짜', 'date'], p: ['프로젝트', 'select'], y: ['업무 유형', 'select'],
-           r: ['우선순위', 'select'], c: ['분류', 'select'], star: ['⭐ 포트폴리오', 'check'], detail: ['세부 업무', 'text'], note: ['비고', 'text'], out: ['성과·산출물', 'text'] },
+           r: ['우선순위', 'select'], c: ['분류', 'select'], k: ['핵심업무', 'select'], star: ['⭐ 포트폴리오', 'check'], detail: ['세부 업무', 'text'], note: ['비고', 'text'], out: ['성과·산출물', 'text'] },
   habit: { n: ['습관', 'title'], i: ['아이콘', 'text'], o: ['순서', 'num'], on: ['사용', 'check'], g: ['주간 목표', 'num'], dates: ['체크 날짜', 'text'] },
   memo:  { t: ['내용', 'title'], k: ['종류', 'select'], pin: ['고정', 'check'], st: ['상태', 'select'], at: ['작성', null] },
   job:   { n: ['지원처', 'title'], role: ['직무', 'text'], st: ['단계', 'select'], d: ['마감', 'date'], link: ['링크', 'url'], memo: ['메모', 'text'], chk: ['진행 체크', 'text'], post: ['공고 내용', 'text'] },
@@ -323,7 +323,7 @@ const ACTIONS = {
   // 포트폴리오: 완료 업무 전체(3월~)
   history() {
     const [rows] = queryMany([{ db: DB.tasks, body: { filter: { property: '상태', status: { equals: '완료' } }, sorts: [{ property: '날짜', direction: 'ascending' }] }, max: 2000 }]);
-    return rows.map(p => { const o = read('tasks', p); return { id: o.id, t: o.t, d: o.d, p: o.p, y: o.y, r: o.r, out: o.out, star: o.star, s: o.s }; });
+    return rows.map(p => { const o = read('tasks', p); return { id: o.id, t: o.t, d: o.d, p: o.p, y: o.y, k: o.k, r: o.r, out: o.out, star: o.star, s: o.s }; });
   },
 
   // 답장 바로 보내기(대표님이 대시보드에서 직접 누를 때만)

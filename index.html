@@ -834,6 +834,9 @@ const agoTxt=iso=>{if(!iso)return"";const m=Math.round((Date.now()-Date.parse(is
 const PROJECTS=["성과공유회","모두의 멘토링","1차년도 연차평가","2차년도 심사·조정","운영위원회","1차년도 종료·정산","멘토 감사장","일상 운영","모두의 아카데미","모두의 레터","2차년도 회계"];
 const TYPES=["예산·회계","행정·공문","평가·심사","멘토링 운영","행사 기획·운영","기관 관리","홍보·콘텐츠","업무 자동화·도구"];
 const STATUS=["시작 전","진행 중","대기","완료"];
+// 2026 연중 목표 점검서 목표 1~4(노션 할 일 「핵심업무」 칸)
+const GOALS=["목표1 핵심업무1·관리체계 개선","목표2 핵심업무2·소통·홍보","목표3 개선·기여","목표4 성장","기타"];
+const GCOL={"목표1 핵심업무1·관리체계 개선":"#3987e5","목표2 핵심업무2·소통·홍보":"#d55181","목표3 개선·기여":"#199e70","목표4 성장":"#9085e9","기타":"#8a8f98"};
 const STAGES=["관심","서류 준비","지원 완료","면접","합격","불합격","보류"];
 const PCOL={"성과공유회":"var(--orange)","모두의 멘토링":"var(--blue)","1차년도 연차평가":"var(--purple)","2차년도 심사·조정":"var(--yellow)","운영위원회":"var(--brown)","1차년도 종료·정산":"var(--green)","멘토 감사장":"var(--pink)","일상 운영":"var(--gray)","모두의 아카데미":"var(--teal)","모두의 레터":"var(--mint)","모두의공모 사업 기획":"var(--indigo)","찾아가는 사업설명회":"#5ac8a8","하이플라이어스":"#c58af9","2차년도 회계":"#34c7a0"};
 const TCOL={"예산·회계":"var(--green)","행정·공문":"var(--gray)","평가·심사":"var(--purple)","멘토링 운영":"var(--blue)","행사 기획·운영":"var(--orange)","기관 관리":"var(--brown)","홍보·콘텐츠":"var(--pink)","업무 자동화·도구":"var(--red)"};
@@ -1449,6 +1452,23 @@ function cvLines(st){
     return `[${o.p}] ${pfMM(o.first)}~${pfMM(o.last)} · 업무 ${o.n}건 수행(${top.join("·")} 중심)${o.hi?`, 중요도 상 ${o.hi}건 직접 처리`:""}${ex.length?` — 주요: ${ex.join(", ")}`:""}`});
 }
 
+// 연중 목표별 실적: 분기 선택 → 핵심업무 > 프로젝트 > 업무 유형
+function goalCard(items){
+  const Q={"3분기":["07","09"],"4분기":["10","12"],"3·4분기":["07","12"]},q=PF.gq||"3·4분기",[a,b]=Q[q],yr=TODAY().slice(0,4);
+  const list=items.filter(t=>t.day.startsWith(yr)&&t.day.slice(5,7)>=a&&t.day.slice(5,7)<=b);
+  const by={};list.forEach(t=>{const g=GOALS.includes(t.k)?t.k:"미분류",o=by[g]||(by[g]={n:0,p:{}});o.n++;const p=t.p||"일상 운영",pp=o.p[p]||(o.p[p]={n:0,y:{}});pp.n++;const y=t.y||"유형 없음";pp.y[y]=(pp.y[y]||0)+1});
+  const keys=[...GOALS,"미분류"].filter(g=>by[g]),mx=Math.max(1,...keys.map(g=>by[g].n));
+  const text=()=>keys.filter(g=>g!=="기타"&&g!=="미분류").map(g=>`[${g}] ${by[g].n}건 — `+Object.entries(by[g].p).sort((x,y)=>y[1].n-x[1].n).slice(0,4).map(([p,o])=>`${p} ${o.n}건(${Object.entries(o.y).sort((x,y)=>y[1]-x[1]).slice(0,2).map(x=>x[0]).join(" / ")})`).join(", ")).join("\n");
+  return card("연중 목표별 실적",{count:`${yr} ${q} 완료 ${list.length}건 · 노션 「핵심업무」 기준`,right:h("button",{class:"btn ghost sm",onclick:()=>pfCopy(text(),"점검서용 요약을 복사했습니다")},"점검서용 복사")},
+    h("div",{class:"row",style:"gap:6px;flex-wrap:wrap"},Object.keys(Q).map(k=>h("button",{class:"chip","aria-pressed":String(k===q),onclick:()=>{PF.gq=k;render()}},k))),
+    keys.length?h("div",{style:"display:grid;gap:10px"},keys.map((g,i)=>{const o=by[g],c=GCOL[g]||"var(--gray)";
+      return h("details",{style:`--i:${i}`},h("summary",{style:"cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 2fr auto;gap:10px;align-items:center"},
+          h("span",null,h("i",{style:`display:inline-block;width:9px;height:9px;border-radius:50%;background:${c};margin-right:6px`}),g),
+          h("span",{style:"display:block;height:8px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden"},h("i",{style:`display:block;height:100%;border-radius:4px;width:${o.n/mx*100}%;background:${c}`})),h("b",null,o.n+"건")),
+        h("div",{style:"display:grid;gap:4px;padding:8px 0 4px 16px;font-size:12.5px"},Object.entries(o.p).sort((x,y)=>y[1].n-x[1].n).map(([p,po])=>
+          h("div",null,h("b",null,p+" "),h("span",{class:"faint"},po.n+"건 · "+Object.entries(po.y).sort((x,y)=>y[1]-x[1]).map(([y,n])=>y+" "+n).join(", "))))))}))
+    :h("div",{class:"empty"},"이 기간 완료 업무가 없습니다"));
+}
 function viewPf(){
   pfLoad();
   const play=S.enter||PF.replay;PF.replay=false;
@@ -1496,6 +1516,7 @@ function viewPf(){
       h("div",{style:"display:grid;gap:8px"},v.sort((a,b)=>(b.d||"")>(a.d||"")?1:-1).map(t=>h("button",{class:"pf",onclick:()=>openSheet("tasks",t.id)},h("b",null,t.t),t.out?h("p",null,t.out):null,h("span",{class:"meta"},[t.d?fmtMD(dOf(t.d)):null,t.p].filter(Boolean).join(" · "))))))))
     :h("div",{class:"empty"},"업무를 열고 ⭐을 켜면 대표 업무로 모입니다")];
   const w=h("div",{class:"pfw"+(play?" play":"")},hero,
+    h("div",{class:"rise",style:"--i:5"},goalCard(items)),
     h("div",{class:"grid g2 rise",style:"--i:5"},typeCard,radarCard),
     h("div",{class:"rise",style:"--i:6"},monthCard),
     h("div",{class:"rise",style:"--i:7"},ganttCard),
@@ -1820,6 +1841,7 @@ function sheetView(){
       chips("우선순위",["상","중","하"],t.r,v=>updTask(t.id,{r:v})),
       chips("프로젝트",PROJECTS,t.p,v=>updTask(t.id,{p:v}),PCOL,projAdd),
       chips("업무 유형",TYPES,t.y,v=>updTask(t.id,{y:v}),TCOL),
+      chips("핵심업무",GOALS,t.k,v=>updTask(t.id,{k:v}),GCOL),
       h("div",{class:"field"},h("label",null,"포트폴리오"),h("div",null,h("button",{class:"chip","aria-pressed":String(!!t.star),onclick:()=>updTask(t.id,{star:!t.star})},t.star?"⭐ 들어 있음":"☆ 넣기"))),
       h("div",{class:"field"},h("label",null,"성과·산출물"),h("textarea",{class:"in",id:"sh-out",rows:"3",value:t.out||"",placeholder:"예) 지급증 44건, 5,720,000원 지급 완료",onchange:e=>updTask(t.id,{out:e.target.value},"저장했습니다")})),
       t.detail?h("div",{class:"field"},h("label",null,"세부 업무"),h("div",{class:"note"},t.detail)):null,
