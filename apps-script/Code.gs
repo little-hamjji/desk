@@ -30,10 +30,13 @@ const DB = {
   staff: '2668397c44f04260839b1c84eb51987d', // 직원 상태
   doc:   'ee0e7d3d318c46b791449950c8325c67', // 지원 서류
   reply: '4da591057288497a8410fa10c7411c5f', // 회신 요청(데스크 → PC 회신 도우미)
+  inst:  '42cd0752db638124b396fe792e80eea9', // 내 기관 현황(내 기관 관리 시트 → 노션, 한 방향)
 };
+// 내 기관 관리 시트(「★ 2026 사업관리 기관(8개소)_2차년도」). 개인 계정에 보기 권한이 있어야 읽힘
+const INST_SHEET = '1u6imJWh_da4A4ZM97kbOgUIFW8dzGBQ2QJsV1pUFEEw';
 // 회사 계정(chlee@hamkke.org)에는 NOTION_TOKEN 없이 PASS만 넣고 배포 → 메일·캘린더만 담당
 const NV = '2022-06-28';
-const VERSION = '2026-11-19a'; // 대시보드 「원인 확인」에 표시
+const VERSION = '2026-12-04a'; // 대시보드 「원인 확인」에 표시
 // 스캔본을 PC 폴더(개인 드라이브 G:\내 드라이브\CLUDE\클로드 작업물(회사컴)\스캔본\월)로 보관
 const SCAN_DIR = ['CLUDE', '클로드 작업물(회사컴)', '스캔본'];
 const SCAN_FROM = 'ascan@sindate.cafe24.com'; // 회사 복합기 스캔 메일
@@ -192,6 +195,9 @@ const MAP = {
   staff: { n: ['직원', 'title'], st: ['근무', 'select'], left: ['남은 사용량', 'num'], ver: ['버전', 'text'], at: ['확인 시각', 'text'] },
   reply: { t: ['제목', 'title'], st: ['상태', 'select'], mid: ['메일ID', 'text'], src: ['계정', 'select'], from: ['보낸이', 'text'], ask: ['지시', 'text'],
            body: ['회신', 'text'], cc: ['참조', 'text'], rev: ['검수', 'text'], err: ['오류', 'text'], at: ['요청 시각', 'text'] },
+  inst:  { n: ['기관', 'title'], o: ['순서', 'num'], st: ['상태', 'select'], m: ['점검 월', 'text'], req: ['이달 신청액', 'num'], exe: ['이달 집행액', 'num'],
+           rate: ['누적 집행률', 'num'], cb: ['출납부', 'text'], ap: ['다음 달 신청서', 'text'], jd: ['점검 판정', 'text'], mt: ['멘토링', 'text'],
+           todo: ['남은 할 일', 'text'], todoT: ['할 일 내용', 'text'], l1: ['출납부 링크', 'url'], l2: ['신청서 링크', 'url'], at: ['갱신', 'date'] },
   doc:   { t: ['서류', 'title'], job: ['지원처', 'rel'], kind: ['종류', 'select'], st: ['상태', 'select'], lim: ['글자 제한', 'num'], o: ['순서', 'num'],
            body: ['내용', 'text'], memo: ['메모', 'text'], file: ['파일', 'text'] },
 };
@@ -444,7 +450,7 @@ function scanList() {
 
 function loadNotion(today) {
     const since = addDays(today, -60);
-    const [tasks, att, months, leave, habits, memos, jobs, logs, sorries, news, jpLogs, jpSorries, docs, staffRows, pays, gongs] = queryMany([
+    const [tasks, att, months, leave, habits, memos, jobs, logs, sorries, news, jpLogs, jpSorries, docs, staffRows, pays, gongs, insts] = queryMany([
       { db: DB.tasks, body: { filter: { or: [
         { property: '상태', status: { does_not_equal: '완료' } },
         { property: '날짜', date: { on_or_after: since } },
@@ -465,10 +471,12 @@ function loadNotion(today) {
       { db: DB.staff, opt: '직원 상태' },
       { db: DB.pay, opt: '급여 현황' },
       { db: DB.gong, body: { sorts: [{ property: '수정일', direction: 'descending' }] }, max: 300, opt: '공문 대장' },
+      { db: DB.inst, body: { sorts: [{ property: '순서', direction: 'ascending' }] }, max: 30, opt: '내 기관 현황' },
     ]);
     const okDb = n => !WARN.some(w => w.indexOf(n) === 0); // 못 읽은 표는 빈 표로 보내지 않음
     return {
       gongRows: okDb('공문 대장') ? gongs.slice(0, 300).map(p => read('gong', p)) : undefined,
+      instRows: okDb('내 기관 현황') ? insts.map(p => read('inst', p)) : undefined,
       syncMeta: JSON.parse(PropertiesService.getScriptProperties().getProperty('syncMeta') || '{}'),
       logs: logs.map(p => read('log', p)),
       jpLogs: jpLogs.map(p => read('log', p)),
@@ -582,8 +590,82 @@ function gongScan({ cursor, force } = {}) { // force: 바뀌지 않은 폴더도
   } finally { lock.releaseLock(); }
 }
 
+/* ───────── 내 기관 현황: 시트 → 노션(한 방향) ───────── */
+// 입력은 시트에서만. 노션·데스크는 보기용이라 갱신 때마다 시트 값으로 덮어쓴다.
+function instSync() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('다른 갱신이 진행 중입니다. 잠시 뒤 다시 눌러 주세요');
+  try {
+    const ss = SpreadsheetApp.openById(INST_SHEET), home = ss.getSheetByName('홈'), info = ss.getSheetByName('기관정보'), calc = ss.getSheetByName('계산');
+    if (!home || !info || !calc) throw new Error('시트 탭 이름이 바뀌었습니다(홈·기관정보·계산)');
+    const disp = home.getRange('B14:K21').getDisplayValues(), raw = home.getRange('B14:F21').getValues();
+    const infoV = info.getRange('T2:W9').getDisplayValues(), monD = calc.getRange('R2').getDisplayValues()[0][0], mon = calc.getRange('R2').getValue();
+    const todoAll = home.getRange('B25:E60').getDisplayValues();
+    // 오류값이 하나라도 있으면 아무것도 쓰지 않고 멈춤(탭·칸 주소 표시)
+    const ERR = /^#(REF|N\/A|ERROR|VALUE|NAME|DIV\/0|NUM|NULL)/;
+    const chk = (vals, tab, col0, row0) => vals.forEach((r, i) => r.forEach((v, j) => {
+      if (ERR.test(String(v))) throw new Error('시트 계산 오류 ' + v + ' — ' + tab + '!' + String.fromCharCode(col0 + j) + (row0 + i));
+    }));
+    chk(disp, '홈', 66, 14); chk(todoAll, '홈', 66, 25); chk(infoV, '기관정보', 84, 2); chk([[monD]], '계산', 82, 2);
+    if (!(mon instanceof Date)) throw new Error('계산!R2(점검 월)가 날짜가 아닙니다');
+    const names = disp.map(d => String(d[0]).trim());
+    if (names.some(n => !n) || new Set(names).size !== 8) throw new Error('홈 탭 기관 8곳을 읽지 못했습니다(빈 칸이나 중복): ' + names.join(', '));
+    // 링크는 기관정보 W열(약칭)로 맞춰 붙임 — 줄 순서가 달라도 다른 기관 링크가 들어가지 않게
+    const idBy = {};
+    infoV.forEach(r => { const k = String(r[3]).trim(); if (k) { if (idBy[k]) throw new Error('기관정보 W열 약칭 중복: ' + k); idBy[k] = r; } });
+    const miss = names.filter(n => !idBy[n]);
+    if (miss.length) throw new Error('기관정보 W열에 없는 기관: ' + miss.join(', '));
+    const num = (v, where) => {
+      if (v === '' || v === null) return 0;
+      if (typeof v !== 'number') throw new Error('숫자가 아닌 값 「' + v + '」 — ' + where);
+      return v;
+    };
+    const at = new Date().toISOString(), m = Utilities.formatDate(mon, TZ, 'yy년 M월');
+    const g = id => /^[\w-]{20,}$/.test(String(id || '').trim()) ? 'https://docs.google.com/spreadsheets/d/' + String(id).trim() + '/edit' : null;
+    const todos = todoAll.filter(t => t[0].trim() && t[3].trim());
+    const rows = disp.map((d, i) => ({
+      n: names[i], o: i + 1, st: String(d[1]).replace(/^●\s*/, '').trim() || null, m,
+      req: num(raw[i][2], '홈!D' + (14 + i)), exe: num(raw[i][3], '홈!E' + (14 + i)),
+      rate: Math.round(num(raw[i][4], '홈!F' + (14 + i)) * 1000) / 1000,
+      cb: d[5], ap: d[6], jd: d[7], mt: d[8], todo: d[9],
+      todoT: todos.filter(t => t[0].trim() === names[i]).map(t => (t[1] ? t[1] + ' ' : '') + t[2] + ': ' + t[3]).join('\n'),
+      l1: g(idBy[names[i]][1]), l2: g(idBy[names[i]][0]), at,
+    }));
+    // 노션: 조회가 끝까지 성공한 뒤에만 쓰기. 같은 기관이 여러 줄이면 모두 같은 값으로 맞춤
+    const [pages] = queryMany([{ db: DB.inst }]), have = {};
+    pages.forEach(p => { const o = read('inst', p), k = String(o.n || '').trim(); if (k) (have[k] = have[k] || []).push(o); });
+    const plan = [];
+    rows.forEach(r => (have[r.n] && have[r.n].length ? have[r.n] : [null]).forEach(o => plan.push({ r, o })));
+    const res = UrlFetchApp.fetchAll(plan.map(({ r, o }) => o
+      ? nreq('pages/' + o.id, 'patch', { properties: props('inst', r) })
+      : nreq('pages', 'post', { parent: { database_id: DB.inst }, properties: props('inst', r) }))).map(parse);
+    const got = {};
+    plan.forEach(({ r }, k) => { if (!got[r.n]) got[r.n] = { id: res[k].id, u: res[k].url }; });
+    const P = PropertiesService.getScriptProperties(), meta = JSON.parse(P.getProperty('syncMeta') || '{}');
+    meta.inst = { at }; P.setProperty('syncMeta', JSON.stringify(meta));
+    const dup = Object.keys(have).filter(k => have[k].length > 1);
+    return { at, dup, rows: rows.map(r => Object.assign({}, got[r.n], r)) };
+  } finally { lock.releaseLock(); }
+}
+// 매일 아침 7시 자동 갱신(트리거가 부름)
+function instDaily() { instSync(); }
+// ★처음 1번: 편집기에서 이 함수를 골라 ▶실행 → 권한 허용. 매일 7시 트리거를 만들고 바로 1번 갱신한다
+// 설치는 개인 계정(노션 키가 있는 서버)에서만. 다른 계정에서 설치했다면 그 계정의 트리거 목록도 확인
+function 설치_기관현황() {
+  if (!hasNotion()) throw new Error('노션 키가 있는 개인 계정 서버에서 실행해 주세요');
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'instDaily').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('instDaily').timeBased().everyDays(1).atHour(7).inTimezone(TZ).create();
+  } finally { lock.releaseLock(); }
+  const r = instSync();
+  Logger.log('내 기관 현황 갱신 ' + r.rows.length + '곳 · ' + r.at);
+  return r;
+}
+
 Object.assign(ACTIONS, {
   gongScan,
+  instSync() { return instSync(); },
   // 공통: 추가·수정·휴지통
   add({ kind, fields }) {
     if (!DB[kind] || kind === 'month' || kind === 'leave') throw new Error('추가할 수 없는 종류입니다');
